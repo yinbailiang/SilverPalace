@@ -2,6 +2,7 @@ silver_palace/*
 binaries/*
 prefix/
 logs/
+dumps/
 result
 result-*
 .direnv/
