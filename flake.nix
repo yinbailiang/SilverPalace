@@ -226,7 +226,7 @@
         INSTALLER="''${1:-''${SILVERPALACE_INSTALLER:-$default_installer}}"
         if [ -z "$INSTALLER" ] || [ ! -f "$INSTALLER" ]; then
           INSTALLER=""
-          for candidate in "$ROOT"/binarys/*.exe; do
+          for candidate in "$ROOT"/binaries/*.exe; do
             if [ -f "$candidate" ]; then
               INSTALLER="$candidate"
               break
@@ -235,7 +235,7 @@
         fi
         if [ -z "$INSTALLER" ]; then
           echo "用法: nix run .#install -- /path/to/installer.exe" >&2
-          echo "或设置 SILVERPALACE_INSTALLER，或把安装包放到 $ROOT/binarys/ 下" >&2
+          echo "或设置 SILVERPALACE_INSTALLER，或把安装包放到 $ROOT/binaries/ 下" >&2
           exit 1
         fi
 
