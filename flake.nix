@@ -250,12 +250,22 @@
         fi
         "${init}/bin/silverpalace-init"
       '';
+
+      # 自动提取 HeSDK 日志密钥并解密（密钥从二进制扫描，附带内置兜底）。
+      logs = pkgs.writeShellApplication {
+        name = "silverpalace-logs";
+        runtimeInputs = [ pkgs.python3 pkgs.openssl ];
+        text = ''
+          exec python3 ${./tools/sp-logs.py} "$@"
+        '';
+      };
     in
     {
       packages.${system} = {
         default = run;
         init = init;
         install = install;
+        logs = logs;
       };
 
       apps.${system} = {
@@ -270,6 +280,10 @@
         install = {
           type = "app";
           program = "${install}/bin/silverpalace-install";
+        };
+        logs = {
+          type = "app";
+          program = "${logs}/bin/silverpalace-logs";
         };
       };
     };
