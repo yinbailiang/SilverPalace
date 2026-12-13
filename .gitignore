@@ -1,2 +1,8 @@
 silver_palace/*
 binarys/*
+prefix/
+capture/
+logs/
+result
+result-*
+.direnv/
