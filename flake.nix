@@ -66,7 +66,7 @@
         DW="${dwproton}"
         FONTS="${fonts}"
         MARKER="$PREFIX/.silverpalace-env"
-        VERSION="dwproton-${dwprotonVersion}-r3"
+        VERSION="dwproton-${dwprotonVersion}-r4"
 
         NEED_INIT=0
         if [ ! -f "$MARKER" ] || [ "$(cat "$MARKER")" != "$DW|$VERSION" ]; then
@@ -156,82 +156,49 @@
           fi
         done
 
-        echo "[init] 链接游戏本体..."
-        GAME="$ROOT/silver_palace"
+        echo "[init] 映射游戏盘符 D: -> $ROOT ..."
+        # 旧的 C: 游戏目录是指向 $ROOT 的符号链接，SDK 的路径安全检查会拒绝
+        # 在链接下方解压（游戏内报错 108）。改用独立盘符，Win32 侧看到的是真实目录。
         LINK="$PREFIX/drive_c/Program Files/SilverPalaceLauncherCN/Silver Palace"
-        mkdir -p "$(dirname "$LINK")"
-        if [ -d "$GAME" ] && { [ -L "$LINK" ] || [ ! -e "$LINK" ]; }; then
-          ln -sfn "$GAME" "$LINK"
+        if [ -L "$LINK" ]; then
+          rm -f "$LINK"
         fi
+        mkdir -p "$PREFIX/dosdevices"
+        ln -sfn "$ROOT" "$PREFIX/dosdevices/d:"
+
+        echo "[init] 将启动器游戏路径指向 D:/silver_palace ..."
+        rewrite_game_path() {
+          conf="$1"
+          [ -f "$conf" ] || return 0
+          first="$(head -n 1 "$conf")"
+          case "$first" in
+            *'"SilverPalacerPath":"D:/silver_palace"'*) return 0 ;;
+          esac
+          new="$(printf '%s' "$first" | sed -E 's#"SilverPalacerPath":"[^"]*"#"SilverPalacerPath":"D:/silver_palace"#')"
+          [ "$new" != "$first" ] || return 0
+          hash="$(printf '%s' "$new" | sha256sum | cut -d' ' -f1)"
+          second="$(sed -n '2p' "$conf")"
+          if printf '%s' "$second" | grep -Eq '^[0-9a-f]{64}$'; then
+            { printf '%s\n%s\n' "$new" "$hash"; tail -n +3 "$conf"; } > "$conf.new"
+          else
+            { printf '%s\n%s\n' "$new" "$hash"; tail -n +2 "$conf"; } > "$conf.new"
+          fi
+          mv "$conf.new" "$conf"
+        }
+        for conf in "$PREFIX/drive_c/Program Files/SilverPalaceLauncherCN"/*/app.conf.dat; do
+          rewrite_game_path "$conf"
+        done
+        for conf in "$PREFIX/drive_c/users"/*/AppData/Roaming/SilverPalaceLauncherCN/game_install_binding.conf.dat; do
+          rewrite_game_path "$conf"
+        done
 
         echo "[init] 完成: prefix=$PREFIX"
-      '';
-
-      # 预解压资源包，规避游戏内解压器在 Wine 下报错 108。
-      # 输入为 capture/ 下硬链接捕获的 *.zip.temp（按 <pack> 归组，取最大者）。
-      # 只补齐空/缺失的目标目录，绝不覆盖已有内容；UrgentPatch 由游戏自行应用，跳过。
-      extract = pkgs.writeShellScriptBin "silverpalace-extract" ''
-        set -euo pipefail
-        ${resolveRoot}
-        PAKS="$ROOT/silver_palace/SilverPalace/Saved/PersistentDownloadDir/Paks"
-        CAPTURE="$ROOT/capture"
-
-        if [ ! -d "$CAPTURE" ]; then
-          echo "[extract] 未找到 $CAPTURE，跳过"
-          exit 0
-        fi
-        mkdir -p "$PAKS"
-        shopt -s nullglob
-
-        declare -A BEST SZ
-        for f in "$CAPTURE"/*; do
-          [ -f "$f" ] || continue
-          b="''${f##*/}"
-          if [[ "$b" =~ ^[0-9]+-(.+)$ ]]; then
-            n="''${BASH_REMATCH[1]}"
-          else
-            n="$b"
-          fi
-          p="''${n%.zip.temp}"
-          p="''${p%.zip}"
-          case "$p" in
-            *UrgentPatch*) continue ;;
-          esac
-          s=$(stat -c%s "$f")
-          [ "$s" -gt 0 ] || continue
-          if [ -z "''${BEST[$p]:-}" ] || [ "$s" -gt "''${SZ[$p]}" ]; then
-            BEST[$p]="$f"
-            SZ[$p]="$s"
-          fi
-        done
-
-        total=0; extracted=0; skipped=0; failed=0
-        for p in "''${!BEST[@]}"; do
-          total=$((total + 1))
-          target="$PAKS/$p"
-          if [ -d "$target" ] && [ -n "$(ls -A "$target" 2>/dev/null)" ]; then
-            skipped=$((skipped + 1))
-            continue
-          fi
-          mkdir -p "$target"
-          echo "[extract] $p"
-          if ${pkgs.p7zip}/bin/7z x -y -o"$target" "''${BEST[$p]}" >/dev/null; then
-            extracted=$((extracted + 1))
-          else
-            failed=$((failed + 1))
-            echo "[extract] 失败: $p" >&2
-          fi
-        done
-        echo "[extract] 完成: 解压 $extracted, 跳过 $skipped, 失败 $failed (共 $total)"
-        [ "$failed" -eq 0 ]
       '';
 
       run = pkgs.writeShellScriptBin "silverpalace" ''
         set -euo pipefail
         ${resolveRoot}
         "${init}/bin/silverpalace-init"
-
-        "${extract}/bin/silverpalace-extract" || echo "[run] 资源预解压未完成，继续启动" >&2
 
         LAUNCHER="$PREFIX/drive_c/Program Files/SilverPalaceLauncherCN/Launcher.exe"
         if [ ! -f "$LAUNCHER" ]; then
@@ -276,7 +243,7 @@
         echo "运行安装器: $INSTALLER"
         ${steamRun} "${dwproton}/files/bin/wine" "$INSTALLER"
 
-        # 若安装器只创建了空目录，删掉让 init 建立符号链接
+        # 若安装器只创建了空目录，删掉；游戏本体通过 D: 盘符访问。
         LINK="$PREFIX/drive_c/Program Files/SilverPalaceLauncherCN/Silver Palace"
         if [ -d "$LINK" ] && [ ! -L "$LINK" ] && [ -z "$(ls -A "$LINK")" ]; then
           rmdir "$LINK"
@@ -289,7 +256,6 @@
         default = run;
         init = init;
         install = install;
-        extract = extract;
       };
 
       apps.${system} = {
@@ -304,10 +270,6 @@
         install = {
           type = "app";
           program = "${install}/bin/silverpalace-install";
-        };
-        extract = {
-          type = "app";
-          program = "${extract}/bin/silverpalace-extract";
         };
       };
     };
